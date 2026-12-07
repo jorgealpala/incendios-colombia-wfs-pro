@@ -526,9 +526,21 @@ Además, una tabla **por año** (eventos y área en predio y en buffer) y la **t
   `ubicacion,fecha,departamento,municipio,lat,lon,area_ha,confidence,num_fires,distancia_m`.
 
 ### 15.8 Acceso
-El portal es estático (GitHub Pages): la página `admin.html` es **pública para quien tenga el
-enlace**; el botón del panel solo la presenta como módulo para administradores. Para restringirla
-de verdad haría falta autenticación (p. ej. Firebase Authentication, ya disponible en el proyecto).
+Al abrir `admin.html` aparece una pantalla de **inicio de sesión** (usuario y contraseña por
+defecto, entregados por la SCR; no se escriben en la documentación pública).
+
+- La página **no guarda la contraseña**: guarda solo el hash **SHA-256** de `USUARIO:contraseña`
+  y compara contra él el hash de lo que se digita (`crypto.subtle.digest`). El usuario no distingue
+  mayúsculas; la contraseña sí.
+- La sesión dura mientras la pestaña esté abierta (`sessionStorage`); el botón **Salir** la cierra.
+- Tras 3 intentos fallidos, cada nuevo intento espera un poco más (freno a intentos repetidos).
+- **Cambiar la contraseña**: calcular el nuevo hash, p. ej.
+  `python -c "import hashlib;print(hashlib.sha256('UNGRD-SCR:NUEVA'.encode()).hexdigest())"`,
+  y reemplazar la constante `HASH` del bloque *ACCESO* en `admin.html`.
+- **Alcance**: el portal es estático (GitHub Pages), así que este es un control de acceso de la
+  interfaz, no una autenticación en servidor: quien inspeccione el código puede saltarlo. Los
+  datos que usa el módulo son los mismos que ya son públicos en el visor. Para un control fuerte
+  haría falta autenticación en servidor (p. ej. Firebase Authentication).
 
 ---
 

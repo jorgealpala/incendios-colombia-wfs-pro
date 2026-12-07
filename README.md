@@ -50,6 +50,7 @@ Vistas adicionales para el monitoreo y la priorización, no presentes en el dash
   predio (shapefile, GeoJSON/JSON, KML, KMZ; reproyecta MAGNA-SIRGAS/UTM) y obtiene los incendios
   **dentro del predio** y en un **buffer** ajustable de 100 m a 3 km (300 m por defecto), con mapa,
   localización nacional/departamental/municipal, estadísticas, tabla de eventos, **reporte PDF** y CSV.
+  Acceso con **usuario y contraseña** (ver `METODOLOGIA.md` §15.8).
 
 > Todas estas vistas se integran también en el **reporte PDF**. Sus fórmulas y detalles de
 > implementación están en [`METODOLOGIA.md`](METODOLOGIA.md).

@@ -120,9 +120,40 @@ table.t tbody tr:hover{background:#f3f7fb}
 @keyframes g{to{transform:rotate(360deg)}}
 .filtros-tabla{display:flex;gap:8px;align-items:center}
 .filtros-tabla select{width:auto;padding:4px 8px;font-size:12px}
+/* Inicio de sesión del módulo */
+#login{position:fixed;inset:0;z-index:5000;background:linear-gradient(160deg,#eef3f8,#f4f6f8 60%);
+  display:flex;align-items:center;justify-content:center;padding:16px}
+.login-box{width:100%;max-width:380px;background:#fff;border:1px solid var(--linea);border-radius:12px;
+  box-shadow:0 8px 30px rgba(31,59,87,.12);padding:26px 26px 22px}
+.login-box img{height:44px;display:block;margin:0 auto 12px}
+.login-box h1{font-size:17px;text-align:center;margin-bottom:2px}
+.login-box .s{font-size:12px;color:var(--gris);text-align:center;margin-bottom:18px}
+.login-box label{display:block;font-size:12px;color:var(--gris);margin:10px 0 4px}
+.login-box input{width:100%;padding:9px 10px;border:1px solid var(--linea);border-radius:8px;font:inherit}
+.login-box input:focus{outline:2px solid #c9d8e8;border-color:var(--azul)}
+.login-box .btn{margin-top:16px;padding:10px}
+#loginErr{color:var(--rojo);font-size:12px;font-weight:600;min-height:16px;margin-top:10px;text-align:center}
+.login-box .volver{display:block;text-align:center;font-size:12px;margin-top:12px}
+body.bloqueado{overflow:hidden}
 </style>
 </head>
-<body>
+<body class="bloqueado">
+
+<!-- Acceso al módulo (usuario y contraseña por defecto; se valida contra un hash SHA-256) -->
+<div id="login">
+  <form class="login-box" id="frmLogin" autocomplete="off">
+    <img src="logo/ungrd-horizontal.png" alt="UNGRD" onerror="this.style.display='none'">
+    <h1>Módulo Administrador</h1>
+    <div class="s">Incendios Forestales · Colombia — acceso restringido</div>
+    <label for="lgUser">Usuario</label>
+    <input id="lgUser" autocomplete="username" required>
+    <label for="lgPass">Contraseña</label>
+    <input id="lgPass" type="password" autocomplete="current-password" required>
+    <button class="btn" type="submit" id="lgBtn">Ingresar</button>
+    <div id="loginErr"></div>
+    <a class="volver" href="index.html">← Volver al visor</a>
+  </form>
+</div>
 
 <header>
   <img src="logo/ungrd-horizontal.png" alt="UNGRD" onerror="this.style.display='none'">
@@ -133,6 +164,7 @@ table.t tbody tr:hover{background:#f3f7fb}
   <div class="hbadge">
     <span class="tag">Administrador</span>
     <a class="btn sec mini-btn" href="index.html">← Volver al visor</a>
+    <button class="btn sec mini-btn" id="btnSalir" title="Cerrar sesión">Salir</button>
   </div>
 </header>
 
@@ -275,6 +307,38 @@ table.t tbody tr:hover{background:#f3f7fb}
     </div>
   </main>
 </div>
+
+<script>
+/* ====================== ACCESO ======================
+   Usuario y contraseña por defecto del módulo. Solo se guarda el hash SHA-256 de
+   "USUARIO:contraseña" (el usuario no distingue mayúsculas); la sesión dura mientras
+   la pestaña esté abierta (sessionStorage). Es un control de acceso de la interfaz:
+   el sitio es estático, así que no reemplaza una autenticación en servidor. */
+(function(){
+  const HASH='597cb6cc8c8e4d98d9f77aaf1263aa0e51d104349688b59ae8d08fc83b6cbb69';
+  const KEY='admin_incendios_ok';
+  const abrir=()=>{ document.getElementById('login').style.display='none'; document.body.classList.remove('bloqueado');
+    window.dispatchEvent(new Event('admin-ok')); };
+  let ok=false; try{ ok=sessionStorage.getItem(KEY)===HASH; }catch(e){}
+  if(ok){ abrir(); return; }
+  const sha=async t=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))]
+    .map(b=>b.toString(16).padStart(2,'0')).join('');
+  let fallos=0;
+  document.getElementById('lgUser').focus();
+  document.getElementById('frmLogin').addEventListener('submit',async e=>{
+    e.preventDefault();
+    const btn=document.getElementById('lgBtn'), err=document.getElementById('loginErr');
+    const u=document.getElementById('lgUser').value.trim().toUpperCase(), p=document.getElementById('lgPass').value;
+    btn.disabled=true; err.textContent='';
+    if(fallos>=3) await new Promise(r=>setTimeout(r,1500*(fallos-2)));   // freno a intentos repetidos
+    if(await sha(u+':'+p)===HASH){ try{ sessionStorage.setItem(KEY,HASH); }catch(e){} abrir(); }
+    else { fallos++; err.textContent='Usuario o contraseña incorrectos.'; document.getElementById('lgPass').value=''; document.getElementById('lgPass').focus(); }
+    btn.disabled=false;
+  });
+})();
+document.getElementById('btnSalir').addEventListener('click',()=>{
+  try{ sessionStorage.removeItem('admin_incendios_ok'); }catch(e){} location.reload(); });
+</script>
 
 <script type="module">
 import { parquetRead } from 'https://cdn.jsdelivr.net/npm/hyparquet@1.31.2/+esm';
