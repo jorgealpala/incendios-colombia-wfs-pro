@@ -433,6 +433,105 @@ dentro de `try/catch`: si el CDN de Firebase o la red fallan, solo se registra u
 
 ---
 
+## 15. Módulo Administrador: incendios en un predio (`admin.html`)
+
+Página aparte del portal (enlace **"Módulo administrador"** en el panel izquierdo del visor).
+Permite subir el polígono de un predio y analizar los incendios **dentro** del predio y en un
+**área de influencia (buffer)** alrededor. Todo se calcula en el navegador.
+
+### 15.1 Lectura del archivo
+| Formato | Cómo se lee |
+|---|---|
+| Shapefile `.zip` (con `.shp`, `.dbf`, `.prj`) | `shpjs` (reproyecta a WGS84 con el `.prj`) |
+| Shapefile suelto (`.shp` + `.dbf` + `.prj` seleccionados juntos) | `shp.parseShp` + `shp.parseDbf` + `shp.combine` |
+| GeoJSON / JSON | `JSON.parse` |
+| KML | `@tmcw/togeojson` |
+| KMZ | `JSZip` extrae el `.kml` interno → `togeojson` |
+
+Se conservan **solo polígonos** (`Polygon`, `MultiPolygon`; las `GeometryCollection` se
+descomponen). Si hay varios polígonos se analizan **juntos** (el predio es su unión lógica).
+Se descarta la coordenada Z.
+
+### 15.2 Sistema de coordenadas
+- Con **Detección automática**: si las coordenadas son geográficas (|x| ≤ 180, |y| ≤ 90) se
+  usan tal cual (WGS84 / MAGNA-SIRGAS). Si son **métricas**, se reproyecta desde el CRS declarado
+  en el GeoJSON (`crs.properties.name`, p. ej. `EPSG:9377`) o, si no lo trae, se **asume EPSG:9377**
+  (MAGNA-SIRGAS Origen Nacional) y se avisa.
+- El usuario puede forzar el CRS: 4326, 4686, 9377, 3114–3118 (orígenes MAGNA-SIRGAS) y UTM 17–19N
+  (`proj4`). Al cambiarlo se reprocesa el mismo archivo.
+- **Validación**: si el resultado cae fuera de Colombia (lon −85…−60, lat −6…17) se rechaza con un
+  mensaje para elegir el CRS correcto.
+
+### 15.3 Geometría del predio
+- **Área del predio** = `turf.area` (geodésica) / 10 000 → ha.
+- **Punto de referencia** = `turf.pointOnFeature` (punto garantizado dentro del predio; mejor que el
+  centroide en polígonos cóncavos).
+- **Localización**: municipio que contiene el punto de referencia (prefiltro por *bbox* de cada
+  municipio + `booleanPointInPolygon` sobre DIVIPOLA–DANE); el departamento sale del código del
+  municipio (Bogotá = 11001).
+
+### 15.4 Eventos dentro del predio y en el buffer
+Se aplican los filtros del módulo (rango de fechas y niveles de confianza; el 0.0 solo si se marca).
+Para cada evento cuyo centroide está a ≤ 3 km del *bbox* del predio:
+
+```
+dentro    = el centroide cae en algún polígono del predio        (turf.booleanPointInPolygon)
+distancia = mín. distancia geodésica del centroide a los bordes   (turf.pointToLineDistance, m)
+            del predio (0 si está dentro)
+```
+
+- **En el predio**: `dentro = verdadero`.
+- **En el buffer de radio r**: `dentro = falso` y `distancia ≤ r`. Es la **corona** alrededor del
+  predio (no incluye los eventos del predio).
+- La distancia de cada evento se calcula **una sola vez** (hasta 3 km); mover el deslizador solo
+  filtra por `distancia ≤ r`, por eso la respuesta es inmediata.
+- El polígono del buffer que se dibuja es `turf.buffer(predio, r, metros)`; el conteo usa la
+  distancia exacta al borde (equivalente geométrico del buffer).
+
+Radio `r`: de **100 m a 3 km**, en pasos de 50 m; por defecto **300 m**.
+
+Validado contra un cálculo independiente (shapely en EPSG:9377) con un predio de prueba de 203,8 ha:
+mismos conteos dentro del predio (110) y en el buffer para 100 m, 300 m, 1 km, 2 km y 3 km.
+
+### 15.5 Estadísticas
+Para el predio, el buffer y el total (predio + buffer):
+
+| Indicador | Fórmula |
+|---|---|
+| N.º de eventos | `n` |
+| Área quemada total (ha) | `Σ area` — área **total** del evento según WFS (no recortada al predio) |
+| Área promedio por evento | `Σ area / n` |
+| Focos detectados | `Σ num_fires` |
+| Primer / último evento | `min(fecha)` / `max(fecha)` |
+| % confianza alta | `100 · n(conf ≥ 0.6) / n` |
+| Años con eventos | nº de años distintos |
+| Distancia mínima al predio | `min(distancia)` en el buffer |
+
+Además, una tabla **por año** (eventos y área en predio y en buffer) y la **tabla de eventos**
+(ubicación, fecha, departamento, municipio, área, confianza, focos, distancia, lat, lon).
+
+### 15.6 Mapas
+- **Mapa interactivo** (Leaflet): predio, buffer, límite municipal y eventos (rojo = predio,
+  naranja = buffer; radio `min(14, 4 + √área / 6)` px). Bases: gris Esri, satélite Esri, OSM.
+- **Localización** (canvas, sin teselas): **nacional** (departamento resaltado), **departamental**
+  (municipio resaltado) y **municipal** (predio y buffer dentro del municipio). Proyección
+  equirectangular con corrección `cos(latitud media)`, escala gráfica y norte.
+
+### 15.7 Reporte PDF y CSV
+- **PDF** A4 (jsPDF + autotable): datos del predio y parámetros, resumen, mapa del predio,
+  localización (3 mapas), eventos por año, tablas de eventos del predio y del buffer (hasta 500
+  filas cada una; el buffer ordenado por distancia) y notas metodológicas. Los mapas se dibujan en
+  canvas y se insertan como JPEG (el reporte pesa ~0,3–0,5 MB).
+- **CSV**: todos los eventos del predio y del buffer con
+  `ubicacion,fecha,departamento,municipio,lat,lon,area_ha,confidence,num_fires,distancia_m`.
+
+### 15.8 Acceso
+El portal es estático (GitHub Pages): la página `admin.html` es **pública para quien tenga el
+enlace**; el botón del panel solo la presenta como módulo para administradores. Para restringirla
+de verdad haría falta autenticación (p. ej. Firebase Authentication, ya disponible en el proyecto).
+
+---
+
 *Cualquier cambio de pesos, umbrales o ventanas se hace en `index.html`
 (`PESOS_PRIOR`, `RANGOS_TECNICOS`, ventanas de medias móviles, `FIREBASE_CONFIG`, etc.) o en
 `generar_datos.py` (áreas, normalización de confianza).*

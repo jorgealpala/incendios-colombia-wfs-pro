@@ -46,6 +46,10 @@ Vistas adicionales para el monitoreo y la priorización, no presentes en el dash
 - **Tabla ordenable** por cualquier columna (asc/desc) y **descarga CSV** que incluye las
   **coordenadas (lat, lon)** de cada incendio.
 - **Contador de visitas** (total) en el pie, con **Firebase Firestore** (ver abajo).
+- **Módulo Administrador** (`admin.html`, enlace en el panel izquierdo): sube el polígono de un
+  predio (shapefile, GeoJSON/JSON, KML, KMZ; reproyecta MAGNA-SIRGAS/UTM) y obtiene los incendios
+  **dentro del predio** y en un **buffer** ajustable de 100 m a 3 km (300 m por defecto), con mapa,
+  localización nacional/departamental/municipal, estadísticas, tabla de eventos, **reporte PDF** y CSV.
 
 > Todas estas vistas se integran también en el **reporte PDF**. Sus fórmulas y detalles de
 > implementación están en [`METODOLOGIA.md`](METODOLOGIA.md).
@@ -59,6 +63,7 @@ Vistas adicionales para el monitoreo y la priorización, no presentes en el dash
 ```
 incendios-colombia-wfs-pro/
 ├── index.html         # El visor completo (autocontenido: HTML + CSS + JS)
+├── admin.html         # Módulo Administrador: incendios en un predio + buffer, reporte PDF
 ├── generar_datos.py   # Build: genera data/wfs/ desde el proyecto Streamlit original
 ├── METODOLOGIA.md     # Fórmulas y métodos de cálculo de cada indicador
 ├── .nojekyll          # GitHub Pages: servir los archivos tal cual

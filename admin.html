@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Módulo Administrador · Incendios Forestales · Colombia</title>
+<link rel="icon" href="logo/ungrd-horizontal.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- Geoprocesamiento y lectura de formatos (mismas librerías del visor EDR Galeras) -->
+<script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+<script src="https://unpkg.com/shpjs@4.0.4/dist/shp.min.js"></script>
+<script src="https://unpkg.com/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
+<style>
+:root{
+  --azul:#1f3b57; --rojo:#c0392b; --naranja:#e67e22; --tinta:#2c3e50; --gris:#5b6878;
+  --linea:#e3e8ee; --fondo:#f4f6f8; --panel:#ffffff; --suave:#f8fafc; --predio:#2E5BBF;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:'Public Sans',system-ui,Segoe UI,Roboto,Arial,sans-serif;
+  color:var(--tinta);background:var(--fondo);font-size:14px;line-height:1.4}
+a{color:var(--azul)}
+h1,h2,h3{margin:0}
+.oculto{display:none !important}
+
+header{display:flex;align-items:center;gap:14px;padding:12px 20px;background:var(--panel);
+  border-bottom:1px solid var(--linea);position:sticky;top:0;z-index:1200}
+header img{height:46px}
+.htit{font-size:19px;font-weight:700;color:var(--tinta);line-height:1.1}
+.hsub{font-size:12px;color:var(--gris)}
+.hbadge{margin-left:auto;display:flex;align-items:center;gap:10px}
+.tag{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#fff;
+  background:var(--rojo);border-radius:6px;padding:4px 8px}
+
+.wrap{display:grid;grid-template-columns:310px 1fr;gap:0;align-items:start}
+@media(max-width:880px){.wrap{grid-template-columns:1fr}.hbadge .tag{display:none}}
+aside{background:var(--panel);border-right:1px solid var(--linea);padding:16px;
+  position:sticky;top:71px;height:calc(100vh - 71px);overflow-y:auto}
+@media(max-width:880px){aside{position:static;height:auto;border-right:none;border-bottom:1px solid var(--linea)}}
+aside h3{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--gris);margin:18px 0 8px;font-weight:700}
+aside h3:first-child{margin-top:0}
+.ctl{margin-bottom:10px}
+.ctl label{display:block;font-size:12px;color:var(--gris);margin-bottom:3px}
+select,input[type=date]{width:100%;padding:7px 8px;border:1px solid var(--linea);
+  border-radius:7px;font:inherit;background:#fff;color:var(--tinta)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;
+  padding:8px 10px;border:1px solid var(--azul);background:var(--azul);color:#fff;text-decoration:none;
+  border-radius:8px;font:inherit;font-weight:600;cursor:pointer}
+.btn.sec{background:#fff;color:var(--azul)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.mini-btn{width:auto;padding:5px 10px;font-size:12px}
+.mini{font-size:11px;color:var(--gris);margin-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--linea);
+  border-radius:999px;font-size:12px;cursor:pointer;user-select:none;background:#fff;color:var(--gris)}
+.chip .dot{width:11px;height:11px;border-radius:50%}
+.chip.on{border-color:var(--azul);background:#eef3f8;color:var(--tinta);font-weight:600}
+.chk{display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer}
+
+#drop{border:2px dashed #b9c6d3;border-radius:10px;padding:18px 12px;text-align:center;cursor:pointer;
+  background:var(--suave);transition:.15s}
+#drop:hover,#drop.over{border-color:var(--azul);background:#eef3f8}
+#drop .ic{font-size:26px}
+#drop b{display:block;margin:4px 0 2px}
+#status{font-size:12px;margin-top:8px;min-height:16px}
+#status.err{color:var(--rojo);font-weight:600}
+#status.ok{color:#1e7d4f;font-weight:600}
+input[type=range]{width:100%;accent-color:var(--azul)}
+.rango{display:flex;justify-content:space-between}
+.rval{font-size:20px;font-weight:700;color:var(--azul)}
+
+main{padding:18px 22px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--linea);border-radius:10px;padding:14px 16px;margin-bottom:16px}
+.card h2{font-size:15px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.card h2 .sp{margin-left:auto}
+.titulo-zona{font-size:17px;font-weight:700;margin:2px 0 4px}
+.subzona{font-size:13px;color:var(--gris);margin-bottom:12px}
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:16px}
+@media(max-width:1200px){.kpis{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:560px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi{background:var(--panel);border:1px solid var(--linea);border-radius:10px;padding:10px 12px;border-top:4px solid var(--linea)}
+.kpi .k{font-size:11.5px;color:var(--gris)}
+.kpi .v{font-size:21px;font-weight:700;color:var(--tinta);margin-top:2px}
+.kpi.p{border-top-color:var(--rojo)} .kpi.b{border-top-color:var(--naranja)} .kpi.a{border-top-color:var(--predio)}
+#mapa{height:540px;width:100%;border:1px solid var(--linea);border-radius:10px}
+.leg{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--gris);margin-top:8px}
+.leg span{display:inline-flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:14px;height:12px;border-radius:3px}
+.swc{display:inline-block;width:11px;height:11px;border-radius:50%}
+.locs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media(max-width:900px){.locs{grid-template-columns:1fr}}
+.locs figure{margin:0;border:1px solid var(--linea);border-radius:8px;overflow:hidden;background:#fff}
+.locs img{display:block;width:100%;height:auto}
+.locs figcaption{font-size:12px;padding:6px 8px;border-top:1px solid var(--linea);color:var(--gris)}
+.locs figcaption b{color:var(--tinta)}
+.dos{display:grid;grid-template-columns:3fr 2fr;gap:16px}
+@media(max-width:1100px){.dos{grid-template-columns:1fr}}
+table.t{width:100%;border-collapse:collapse;font-size:12.5px}
+table.t th,table.t td{padding:6px 8px;border-bottom:1px solid var(--linea);text-align:left;white-space:nowrap}
+table.t th{background:var(--suave);color:var(--gris);font-weight:600;position:sticky;top:0}
+table.t td.n,table.t th.n{text-align:right}
+table.t tbody tr:hover{background:#f3f7fb}
+.tscroll{max-height:460px;overflow:auto;border:1px solid var(--linea);border-radius:8px}
+#tblEv tbody tr{cursor:pointer}
+.pill{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;color:#fff}
+.pill.p{background:var(--rojo)} .pill.b{background:var(--naranja)}
+.nota{font-size:12px;color:var(--gris);line-height:1.5}
+.intro{max-width:820px}
+.intro ol{padding-left:20px;margin:8px 0}
+.intro li{margin:4px 0}
+.carga{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--gris)}
+.spin{width:16px;height:16px;border:3px solid #d5dde6;border-top-color:var(--azul);border-radius:50%;animation:g 1s linear infinite}
+@keyframes g{to{transform:rotate(360deg)}}
+.filtros-tabla{display:flex;gap:8px;align-items:center}
+.filtros-tabla select{width:auto;padding:4px 8px;font-size:12px}
+</style>
+</head>
+<body>
+
+<header>
+  <img src="logo/ungrd-horizontal.png" alt="UNGRD" onerror="this.style.display='none'">
+  <div>
+    <div class="htit">Incendios Forestales · Colombia</div>
+    <div class="hsub">Módulo Administrador · Análisis de incendios en predios</div>
+  </div>
+  <div class="hbadge">
+    <span class="tag">Administrador</span>
+    <a class="btn sec mini-btn" href="index.html">← Volver al visor</a>
+  </div>
+</header>
+
+<div class="wrap">
+  <aside>
+    <h3>1. Cargar predio</h3>
+    <div id="drop">
+      <div class="ic">📂</div>
+      <b>Arrastra el archivo aquí o haz clic</b>
+      <div class="mini">Shapefile (.zip, o .shp + .dbf + .prj juntos), GeoJSON / JSON, KML, KMZ</div>
+    </div>
+    <input type="file" id="file" multiple hidden
+           accept=".zip,.shp,.dbf,.prj,.cpg,.shx,.geojson,.json,.kml,.kmz">
+    <div class="ctl" style="margin-top:10px">
+      <label for="crs">Sistema de coordenadas del archivo</label>
+      <select id="crs">
+        <option value="auto">Detección automática</option>
+        <option value="EPSG:4326">EPSG:4326 — WGS84 (lat/lon)</option>
+        <option value="EPSG:4686">EPSG:4686 — MAGNA-SIRGAS (lat/lon)</option>
+        <option value="EPSG:9377">EPSG:9377 — MAGNA-SIRGAS Origen Nacional</option>
+        <option value="EPSG:3116">EPSG:3116 — MAGNA-SIRGAS Bogotá</option>
+        <option value="EPSG:3115">EPSG:3115 — MAGNA-SIRGAS Oeste</option>
+        <option value="EPSG:3114">EPSG:3114 — MAGNA-SIRGAS Oeste-Oeste</option>
+        <option value="EPSG:3117">EPSG:3117 — MAGNA-SIRGAS Este Central</option>
+        <option value="EPSG:3118">EPSG:3118 — MAGNA-SIRGAS Este</option>
+        <option value="EPSG:32617">EPSG:32617 — UTM 17N</option>
+        <option value="EPSG:32618">EPSG:32618 — UTM 18N</option>
+        <option value="EPSG:32619">EPSG:32619 — UTM 19N</option>
+      </select>
+    </div>
+    <div id="status"></div>
+
+    <h3>2. Área de influencia (buffer)</h3>
+    <div class="ctl">
+      <label for="rngR">Distancia alrededor del predio</label>
+      <div class="rval" id="lblR">300 m</div>
+      <input type="range" id="rngR" min="100" max="3000" step="50" value="300">
+      <div class="mini rango"><span>100 m</span><span>3 km</span></div>
+    </div>
+
+    <h3>3. Filtros de eventos</h3>
+    <div class="ctl"><label for="fIni">Desde</label><input type="date" id="fIni"></div>
+    <div class="ctl"><label for="fFin">Hasta</label><input type="date" id="fFin"></div>
+    <div class="ctl">
+      <label>Confianza del incendio</label>
+      <div class="chips" id="chipsConf"></div>
+      <label class="chk" style="margin-top:8px"><input type="checkbox" id="chkInsuf"> Incluir datos insuficientes (0.0)</label>
+    </div>
+
+    <h3>4. Reporte</h3>
+    <button class="btn" id="btnPDF" disabled>🖨️ Generar reporte PDF</button>
+    <div class="mini">Reporte imprimible con mapas, localización, estadísticas y tablas.</div>
+    <button class="btn sec" id="btnCSV" style="margin-top:8px" disabled>⬇️ Descargar eventos (CSV)</button>
+  </aside>
+
+  <main>
+    <!-- Antes de cargar un predio -->
+    <div id="intro" class="card intro">
+      <h2>🛠️ Análisis de incendios en un predio</h2>
+      <div class="nota" style="font-size:13px;color:var(--tinta)">
+        Sube el polígono de un predio y el módulo calcula los incendios (OroraTech WFS) que ocurrieron
+        <b>dentro del predio</b> y en un <b>área de influencia (buffer)</b> a su alrededor.
+        <ol>
+          <li>Carga el archivo del predio en el panel izquierdo (shapefile, GeoJSON, KML o KMZ).</li>
+          <li>Si las coordenadas son métricas, verifica el sistema de coordenadas (por defecto se asume MAGNA-SIRGAS Origen Nacional).</li>
+          <li>Ajusta la distancia del buffer (100 m a 3 km; por defecto 300 m) y los filtros de fecha y confianza.</li>
+          <li>Revisa el mapa, la localización, las estadísticas y la tabla de eventos; genera el reporte PDF.</li>
+        </ol>
+      </div>
+      <div class="carga" id="cargaDatos"><div class="spin"></div><span id="cargaMsg">Cargando datos de incendios…</span></div>
+    </div>
+
+    <!-- Resultados -->
+    <div id="resultado" class="oculto">
+      <div class="titulo-zona" id="tituloPredio">Predio</div>
+      <div class="subzona" id="subPredio"></div>
+
+      <div class="kpis">
+        <div class="kpi a"><div class="k">Área del predio</div><div class="v" id="kArea">—</div></div>
+        <div class="kpi p"><div class="k">Eventos en el predio</div><div class="v" id="kNP">—</div></div>
+        <div class="kpi p"><div class="k">Área quemada · predio (ha)*</div><div class="v" id="kAP">—</div></div>
+        <div class="kpi b"><div class="k" id="kNBlbl">Eventos en el buffer</div><div class="v" id="kNB">—</div></div>
+        <div class="kpi b"><div class="k">Área quemada · buffer (ha)*</div><div class="v" id="kAB">—</div></div>
+        <div class="kpi"><div class="k">Total predio + buffer</div><div class="v" id="kNT">—</div></div>
+      </div>
+
+      <div class="card">
+        <h2>🗺️ Mapa del predio y área de influencia
+          <button class="btn sec mini-btn sp" id="btnAjustar">Ajustar vista</button></h2>
+        <div id="mapa"></div>
+        <div class="leg">
+          <span><span class="sw" style="background:rgba(46,91,191,.3);border:2px dashed #16264A"></span>Predio</span>
+          <span><span class="sw" style="background:rgba(230,126,34,.15);border:2px dashed #e67e22"></span><span id="legBuf">Buffer 300 m</span></span>
+          <span><span class="swc" style="background:#c0392b"></span>Evento dentro del predio</span>
+          <span><span class="swc" style="background:#e67e22"></span>Evento en el buffer</span>
+          <span>Tamaño del punto ∝ área quemada</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>📍 Localización</h2>
+        <div class="locs">
+          <figure><img id="locNac" alt="Localización nacional"><figcaption><b>Nacional</b> · <span id="capNac"></span></figcaption></figure>
+          <figure><img id="locDep" alt="Localización departamental"><figcaption><b>Departamental</b> · <span id="capDep"></span></figcaption></figure>
+          <figure><img id="locMun" alt="Localización municipal"><figcaption><b>Municipal</b> · <span id="capMun"></span></figcaption></figure>
+        </div>
+      </div>
+
+      <div class="dos">
+        <div class="card">
+          <h2>📊 Estadísticas</h2>
+          <div class="tscroll" style="max-height:none"><table class="t" id="tblStats"></table></div>
+        </div>
+        <div class="card">
+          <h2>📅 Eventos por año</h2>
+          <div class="tscroll" style="max-height:none"><table class="t" id="tblAnios"></table></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>🔥 Eventos
+          <span class="filtros-tabla sp">
+            <select id="selTabla">
+              <option value="todos">Predio + buffer</option>
+              <option value="p">Solo dentro del predio</option>
+              <option value="b">Solo en el buffer</option>
+            </select>
+          </span></h2>
+        <div class="tscroll"><table class="t" id="tblEv"></table></div>
+        <div class="mini" id="notaTabla"></div>
+      </div>
+
+      <div class="card nota">
+        <b>Notas metodológicas.</b> Cada evento es un incendio detectado por OroraTech WildFire Solution (WFS),
+        representado por su centroide. Un evento está <b>dentro del predio</b> si su centroide cae en el polígono;
+        está en el <b>buffer</b> si queda fuera del predio a una distancia ≤ al radio elegido (distancia geodésica al borde del predio).
+        * El <b>área quemada</b> es el área total del evento reportada por WFS, no el área recortada al predio.
+        Fecha = primera detección satelital (hora local de Colombia). Detalle en <a href="METODOLOGIA.md" target="_blank">METODOLOGIA.md</a> §15.
+      </div>
+    </div>
+  </main>
+</div>
+
+<script type="module">
+import { parquetRead } from 'https://cdn.jsdelivr.net/npm/hyparquet@1.31.2/+esm';
+
+/* ====================== CONSTANTES ====================== */
+const RUTA = {
+  parquet: 'data/wfs/incendios_web.parquet',
+  deptos:  'data/wfs/departamentos_simplificado.geojson',
+  munis:   'data/wfs/municipios_simplificado.geojson',
+};
+const RMAX = 3000;                                   // tope del buffer (m)
+const COLOR_CONF = {0:'#95a5a6',2:'#2ecc71',4:'#f1c40f',6:'#e67e22',8:'#e74c3c',10:'#c0392b'};
+const ORDEN_CONF = [2,4,6,8,10];
+const COL_P = '#c0392b', COL_B = '#e67e22';
+const BBOX_COL = [-79.1,-4.3,-66.8,12.5];            // Colombia continental (sin San Andrés)
+
+// Sistemas de coordenadas usuales en Colombia
+proj4.defs('EPSG:4686','+proj=longlat +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +no_defs');
+proj4.defs('EPSG:9377','+proj=tmerc +lat_0=4.0 +lon_0=-73.0 +k=0.9992 +x_0=5000000 +y_0=2000000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs');
+const _mb = lon => `+proj=tmerc +lat_0=4.596200416666666 +lon_0=${lon} +k=1 +x_0=1000000 +y_0=1000000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs`;
+proj4.defs('EPSG:3114',_mb(-80.07750791666666));
+proj4.defs('EPSG:3115',_mb(-77.07750791666666));
+proj4.defs('EPSG:3116',_mb(-74.07750791666666));
+proj4.defs('EPSG:3117',_mb(-71.07750791666666));
+proj4.defs('EPSG:3118',_mb(-68.07750791666666));
+proj4.defs('EPSG:32617','+proj=utm +zone=17 +datum=WGS84 +units=m +no_defs');
+proj4.defs('EPSG:32618','+proj=utm +zone=18 +datum=WGS84 +units=m +no_defs');
+proj4.defs('EPSG:32619','+proj=utm +zone=19 +datum=WGS84 +units=m +no_defs');
+
+/* ====================== ESTADO ====================== */
+let D=null, F_MIN=0, F_MAX=0, gjDep=null, gjMun=null, munBBox=null;
+const nomDep=new Map(), nomMun=new Map(), munsPorDep=new Map();
+const S = {
+  raw:null, nombre:'', nota:'', gj:null, polys:[], lineas:[], areaHa:0, bbox:null, centro:null,
+  depto:null, muni:null, cand:[], enPredio:[], enBuffer:[], r:300, bufferGJ:null,
+  confs:new Set(ORDEN_CONF), insuf:false, fIni:0, fFin:0, tabla:'todos',
+};
+let resolverListo; const listo = new Promise(r=>resolverListo=r);
+
+/* ====================== UTILIDADES ====================== */
+const $ = s => document.querySelector(s);
+const NF0 = new Intl.NumberFormat('es-CO',{maximumFractionDigits:0});
+const NF1 = new Intl.NumberFormat('es-CO',{minimumFractionDigits:1,maximumFractionDigits:1});
+const NF2 = new Intl.NumberFormat('es-CO',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmt = x => NF0.format(x), fmt1 = x => NF1.format(x), fmt2 = x => NF2.format(x);
+const pad = n => String(n).padStart(2,'0');
+const fechaISO = f => `${(f/10000)|0}-${pad(((f/100)|0)%100)}-${pad(f%100)}`;
+const isoAInt = s => s ? Number(s.replace(/-/g,'')) : 0;
+const distTxt = m => m<=0 ? '—' : (m<1000 ? `${fmt(m)} m` : `${fmt2(m/1000)} km`);
+const radioTxt = m => m<1000 ? `${fmt(m)} m` : `${NF1.format(m/1000).replace(/,0$/,'')} km`;
+const depCodeOfMuni = mp => mp===11001 ? 11001 : parseInt(String(mp).padStart(5,'0').slice(0,2),10);
+const confTxt = c => (c/10).toFixed(1);
+function setStatus(msg,cls=''){ const el=$('#status'); el.textContent=msg; el.className=cls; }
+
+/* ====================== CARGA DE DATOS ====================== */
+async function cargarDatos(){
+  const [buf, dep, mun] = await Promise.all([
+    fetch(RUTA.parquet,{cache:'no-cache'}).then(r=>r.arrayBuffer()),
+    fetch(RUTA.deptos).then(r=>r.json()),
+    fetch(RUTA.munis).then(r=>r.json()),
+  ]);
+  gjDep=dep; gjMun=mun;
+  for(const f of gjDep.features){ const c=Number(f.properties.DeCodigo); if(!isNaN(c)) nomDep.set(c,f.properties.DeNombre); }
+  for(const f of gjMun.features){
+    const c=Number(f.properties.MpCodigo); if(isNaN(c)) continue;
+    nomMun.set(c,f.properties.MpNombre);
+    const d=depCodeOfMuni(c); f.properties._dep=d;
+    if(!munsPorDep.has(d)) munsPorDep.set(d,[]); munsPorDep.get(d).push(f);
+  }
+  $('#cargaMsg').textContent='Procesando incendios…';
+  await new Promise((res,rej)=>parquetRead({ file:buf, columns:['f','cd','cm','lon','lat','conf','area','nf'],
+    onComplete: rows => {
+      const n=rows.length;
+      D={ n, F:new Int32Array(n), CD:new Int32Array(n), CM:new Int32Array(n), LON:new Float32Array(n),
+          LAT:new Float32Array(n), CONF:new Uint8Array(n), AREA:new Float32Array(n), NF:new Uint16Array(n) };
+      for(let i=0;i<n;i++){ const r=rows[i];
+        D.F[i]=r[0]; D.CD[i]=r[1]; D.CM[i]=r[2]; D.LON[i]=r[3]; D.LAT[i]=r[4];
+        D.CONF[i]=r[5]; D.AREA[i]=r[6]; D.NF[i]=r[7]; }
+      F_MIN=D.F[0]; F_MAX=D.F[0];
+      for(let i=1;i<n;i++){ if(D.F[i]<F_MIN)F_MIN=D.F[i]; if(D.F[i]>F_MAX)F_MAX=D.F[i]; }
+      res(); },
+    onError: rej }));
+  S.fIni=F_MIN; S.fFin=F_MAX;
+  $('#fIni').value=fechaISO(F_MIN); $('#fFin').value=fechaISO(F_MAX);
+  $('#fIni').min=$('#fFin').min=fechaISO(F_MIN); $('#fIni').max=$('#fFin').max=fechaISO(F_MAX);
+  $('#cargaDatos').innerHTML=`<span style="color:#1e7d4f;font-weight:600">✓ ${fmt(D.n)} incendios cargados · datos hasta ${fechaISO(F_MAX)}.</span>`;
+  resolverListo();
+}
+
+/* ====================== LECTURA DE ARCHIVOS ====================== */
+const ext = n => n.toLowerCase().split('.').pop();
+async function leerArchivos(files){
+  const arr=[...files];
+  const porExt={}; arr.forEach(f=>porExt[ext(f.name)]=f);
+  // Shapefile suelto (.shp + .dbf + .prj …) seleccionado a la vez
+  if(porExt.shp){
+    const prj = porExt.prj ? await porExt.prj.text() : undefined;
+    const geoms = shp.parseShp(await porExt.shp.arrayBuffer(), prj);
+    if(porExt.dbf){
+      const cpg = porExt.cpg ? await porExt.cpg.text() : undefined;
+      const props = shp.parseDbf(await porExt.dbf.arrayBuffer(), cpg);
+      return { gj: shp.combine([geoms,props]), nombre: porExt.shp.name, prj: !!prj };
+    }
+    return { gj:{type:'FeatureCollection',features:geoms.map(g=>({type:'Feature',properties:{},geometry:g}))},
+             nombre: porExt.shp.name, prj: !!prj };
+  }
+  const f=arr[0], e=ext(f.name);
+  if(e==='zip'){ const gj=await shp(await f.arrayBuffer()); return { gj, nombre:f.name, prj:true }; }
+  if(e==='geojson'||e==='json') return { gj: JSON.parse(await f.text()), nombre:f.name };
+  if(e==='kml') return { gj: kmlAGeo(await f.text()), nombre:f.name };
+  if(e==='kmz'){
+    const zip=await JSZip.loadAsync(await f.arrayBuffer());
+    const k=Object.keys(zip.files).find(n=>n.toLowerCase().endsWith('.kml'));
+    if(!k) throw new Error('El KMZ no contiene un archivo .kml');
+    return { gj: kmlAGeo(await zip.files[k].async('text')), nombre:f.name };
+  }
+  if(['dbf','prj','shx','cpg'].includes(e)) throw new Error('Selecciona también el archivo .shp (o súbelo todo en un .zip).');
+  throw new Error('Formato no reconocido: .'+e);
+}
+const kmlAGeo = txt => toGeoJSON.kml(new DOMParser().parseFromString(txt,'text/xml'));
+
+// Deja solo polígonos, en una FeatureCollection
+function normalizar(raw){
+  let feats=[];
+  const add=(geom,props)=>{
+    if(!geom) return;
+    if(geom.type==='GeometryCollection') geom.geometries.forEach(g=>add(g,props));
+    else feats.push({type:'Feature',properties:props||{},geometry:geom});
+  };
+  const visitar=o=>{
+    if(!o) return;
+    if(Array.isArray(o)) return o.forEach(visitar);
+    if(o.type==='FeatureCollection') o.features.forEach(visitar);
+    else if(o.type==='Feature') add(o.geometry,o.properties);
+    else if(o.type) add(o,{});
+  };
+  visitar(raw);
+  feats=feats.filter(f=>f.geometry.type==='Polygon'||f.geometry.type==='MultiPolygon');
+  if(!feats.length) throw new Error('El archivo no contiene polígonos (solo se analizan polígonos).');
+  return {type:'FeatureCollection',features:feats};
+}
+const walk=(c,fn)=>typeof c[0]==='number'?fn(c):c.map(x=>walk(x,fn));
+const mapCoords=(gj,fn)=>({type:'FeatureCollection',features:gj.features.map(f=>({...f,geometry:{...f.geometry,coordinates:walk(f.geometry.coordinates,fn)}}))});
+function primeraCoord(gj){ for(const f of gj.features){ let c=f.geometry.coordinates; while(Array.isArray(c[0])) c=c[0]; if(c) return c; } return null; }
+function crsDeclarado(raw){
+  const n=raw && raw.crs && raw.crs.properties && raw.crs.properties.name;
+  const m=n && String(n).match(/EPSG:{0,2}:?(\d{4,5})/i);
+  if(!m) return null;
+  const code='EPSG:'+m[1];
+  return proj4.defs(code) ? code : null;
+}
+
+/* ====================== PROCESO DEL PREDIO ====================== */
+async function cargarPredio(files){
+  try{
+    setStatus('Leyendo '+[...files].map(f=>f.name).join(', ')+'…');
+    const {gj,nombre,prj}=await leerArchivos(files);
+    S.raw=gj; S.nombre=nombre; S.prjShp=!!prj;
+    await procesar();
+  }catch(err){ console.error(err); setStatus('Error: '+err.message,'err'); }
+}
+async function procesar(){
+  if(!S.raw) return;
+  let gj=normalizar(S.raw), nota='';
+  const sel=$('#crs').value, c0=primeraCoord(gj);
+  const metricas = c0 && (Math.abs(c0[0])>180 || Math.abs(c0[1])>90);
+  let desde=null;
+  if(sel==='auto'){
+    if(metricas){
+      desde = crsDeclarado(S.raw) || 'EPSG:9377';
+      nota = crsDeclarado(S.raw) ? `Coordenadas métricas reproyectadas desde ${desde} (declarado en el archivo).`
+        : 'Coordenadas métricas: se asumió EPSG:9377 (MAGNA-SIRGAS Origen Nacional). Si el predio no cae en su sitio, elige el sistema correcto.';
+    } else nota = S.prjShp ? 'Coordenadas geográficas (reproyectadas con el .prj del shapefile si aplica).' : 'Coordenadas geográficas (WGS84 / MAGNA-SIRGAS).';
+  } else if(sel!=='EPSG:4326' && sel!=='EPSG:4686'){ desde=sel; nota=`Reproyectado desde ${sel} (elegido por el usuario).`; }
+  else nota=`Coordenadas geográficas (${sel}).`;
+  gj = desde ? mapCoords(gj,c=>proj4(desde,'EPSG:4326',[c[0],c[1]])) : mapCoords(gj,c=>[c[0],c[1]]);
+  const c=primeraCoord(gj);
+  if(!c || c[0]<-85 || c[0]>-60 || c[1]<-6 || c[1]>17)
+    throw new Error('El polígono no cae en Colombia con este sistema de coordenadas. Elige el CRS correcto.');
+
+  setStatus('Esperando datos de incendios…'); await listo;
+  setStatus('Analizando…');
+  prepararPredio(gj, nota);
+  calcularCandidatos();
+  $('#intro').classList.add('oculto'); $('#resultado').classList.remove('oculto');
+  mapa.invalidateSize();
+  aplicarBuffer(true);
+  $('#btnPDF').disabled=false; $('#btnCSV').disabled=false;
+  setStatus(`✓ ${S.nombre}: ${gj.features.length} polígono(s), ${fmt1(S.areaHa)} ha.`,'ok');
+}
+
+function prepararPredio(gj, nota){
+  S.gj=gj; S.nota=nota; S.polys=gj.features;
+  S.areaHa=turf.area(gj)/1e4;
+  S.bbox=turf.bbox(gj);
+  S.lineas=[];
+  for(const f of gj.features){
+    const polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
+    for(const p of polys) for(const ring of p) if(ring.length>=2) S.lineas.push(turf.lineString(ring));
+  }
+  try{ S.centro=turf.pointOnFeature(gj).geometry.coordinates; }
+  catch(e){ S.centro=[(S.bbox[0]+S.bbox[2])/2,(S.bbox[1]+S.bbox[3])/2]; }
+  localizar(S.centro);
+}
+function localizar(pt){
+  if(!munBBox) munBBox=gjMun.features.map(f=>turf.bbox(f));
+  S.muni=null; S.depto=null;
+  for(let k=0;k<gjMun.features.length;k++){
+    const b=munBBox[k];
+    if(pt[0]<b[0]||pt[0]>b[2]||pt[1]<b[1]||pt[1]>b[3]) continue;
+    if(turf.booleanPointInPolygon(pt,gjMun.features[k])){
+      S.muni=Number(gjMun.features[k].properties.MpCodigo); S.depto=depCodeOfMuni(S.muni); return;
+    }
+  }
+}
+
+// Eventos (filtrados por fecha y confianza) a ≤ RMAX del predio, con su distancia al borde.
+// Se calcula una vez; el buffer solo filtra por distancia (el deslizador es instantáneo).
+function calcularCandidatos(){
+  const lat0=(S.bbox[1]+S.bbox[3])/2;
+  const dLat=RMAX/111320*1.05, dLon=RMAX/(111320*Math.cos(lat0*Math.PI/180))*1.05;
+  const x0=S.bbox[0]-dLon, x1=S.bbox[2]+dLon, y0=S.bbox[1]-dLat, y1=S.bbox[3]+dLat;
+  const out=[];
+  for(let i=0;i<D.n;i++){
+    const x=D.LON[i], y=D.LAT[i];
+    if(x<x0||x>x1||y<y0||y>y1) continue;
+    if(D.F[i]<S.fIni||D.F[i]>S.fFin) continue;
+    const cf=D.CONF[i];
+    if(cf===0 ? !S.insuf : !S.confs.has(cf)) continue;
+    const p=[x,y];
+    const dentro=S.polys.some(f=>turf.booleanPointInPolygon(p,f));
+    let dist=0;
+    if(!dentro){
+      dist=Infinity; const pt=turf.point(p);
+      for(const ln of S.lineas){ const d=turf.pointToLineDistance(pt,ln,{units:'meters'}); if(d<dist) dist=d; }
+      if(dist>RMAX) continue;
+    }
+    out.push({i,dentro,dist});
+  }
+  S.cand=out;
+}
+
+function aplicarBuffer(refit){
+  const porFecha=(a,b)=>D.F[b.i]-D.F[a.i];
+  S.enPredio=S.cand.filter(c=>c.dentro).sort(porFecha);
+  S.enBuffer=S.cand.filter(c=>!c.dentro && c.dist<=S.r).sort(porFecha);
+  try{ S.bufferGJ=turf.buffer(S.gj,S.r,{units:'meters',steps:24}); }catch(e){ S.bufferGJ=null; }
+  pintarEncabezado(); pintarKPIs(); pintarStats(); pintarAnios(); pintarTabla();
+  pintarMapa(refit); pintarLocalizadores();
+}
+
+/* ====================== ESTADÍSTICAS ====================== */
+function stats(lista){
+  const o={n:lista.length, area:0, focos:0, fMin:0, fMax:0, alta:0, anios:new Set(), dMin:Infinity};
+  for(const c of lista){ const i=c.i;
+    o.area+=D.AREA[i]; o.focos+=D.NF[i]; if(D.CONF[i]>=6) o.alta++;
+    o.anios.add((D.F[i]/10000)|0);
+    if(!o.fMin||D.F[i]<o.fMin) o.fMin=D.F[i]; if(D.F[i]>o.fMax) o.fMax=D.F[i];
+    if(!c.dentro && c.dist<o.dMin) o.dMin=c.dist; }
+  o.prom=o.n?o.area/o.n:0; o.pAlta=o.n?100*o.alta/o.n:0;
+  return o;
+}
+function filasStats(){
+  const a=stats(S.enPredio), b=stats(S.enBuffer), t=stats(S.enPredio.concat(S.enBuffer));
+  const fe=x=>x.fMin?fechaISO(x.fMin):'—', fu=x=>x.fMax?fechaISO(x.fMax):'—';
+  return [
+    ['N.º de eventos', fmt(a.n), fmt(b.n), fmt(t.n)],
+    ['Área quemada total (ha)*', fmt1(a.area), fmt1(b.area), fmt1(t.area)],
+    ['Área promedio por evento (ha)', fmt1(a.prom), fmt1(b.prom), fmt1(t.prom)],
+    ['Focos detectados', fmt(a.focos), fmt(b.focos), fmt(t.focos)],
+    ['Primer evento', fe(a), fe(b), fe(t)],
+    ['Último evento', fu(a), fu(b), fu(t)],
+    ['% confianza alta (>=0,6)', a.n?fmt1(a.pAlta)+' %':'—', b.n?fmt1(b.pAlta)+' %':'—', t.n?fmt1(t.pAlta)+' %':'—'],
+    ['Años con eventos', fmt(a.anios.size), fmt(b.anios.size), fmt(t.anios.size)],
+    ['Distancia mínima al predio', '—', b.n?distTxt(b.dMin):'—', '—'],
+  ];
+}
+function filasAnios(){
+  const m=new Map();
+  const acc=(lista,k)=>lista.forEach(c=>{ const y=(D.F[c.i]/10000)|0;
+    if(!m.has(y)) m.set(y,{np:0,ap:0,nb:0,ab:0}); const o=m.get(y);
+    if(k==='p'){o.np++;o.ap+=D.AREA[c.i];} else {o.nb++;o.ab+=D.AREA[c.i];} });
+  acc(S.enPredio,'p'); acc(S.enBuffer,'b');
+  return [...m.entries()].sort((a,b)=>a[0]-b[0]).map(([y,o])=>[String(y),fmt(o.np),fmt1(o.ap),fmt(o.nb),fmt1(o.ab)]);
+}
+function filasEventos(lista){
+  return lista.map(c=>{ const i=c.i;
+    return { c, ubic:c.dentro?'Predio':'Buffer', fecha:fechaISO(D.F[i]),
+      dep:nomDep.get(D.CD[i])||'', mun:nomMun.get(D.CM[i])||'',
+      area:D.AREA[i], conf:confTxt(D.CONF[i]), nf:D.NF[i], dist:c.dist, lat:D.LAT[i], lon:D.LON[i] }; });
+}
+function listaTabla(){
+  if(S.tabla==='p') return S.enPredio;
+  if(S.tabla==='b') return S.enBuffer;
+  return S.enPredio.concat(S.enBuffer);
+}
+
+/* ====================== PINTADO ====================== */
+function ubicacionTxt(){
+  const mun=S.muni?nomMun.get(S.muni):null, dep=S.depto?nomDep.get(S.depto):null;
+  return mun ? `${mun}, ${dep}` : 'Fuera de los límites municipales';
+}
+function pintarEncabezado(){
+  $('#tituloPredio').textContent='Predio: '+S.nombre;
+  $('#subPredio').textContent=`${ubicacionTxt()} · ${S.gj.features.length} polígono(s) · punto de referencia `+
+    `${S.centro[1].toFixed(5)}, ${S.centro[0].toFixed(5)} · ${S.nota}`;
+}
+function pintarKPIs(){
+  const a=stats(S.enPredio), b=stats(S.enBuffer);
+  $('#kArea').textContent=fmt1(S.areaHa)+' ha';
+  $('#kNP').textContent=fmt(a.n); $('#kAP').textContent=fmt1(a.area);
+  $('#kNBlbl').textContent='Eventos en el buffer ('+radioTxt(S.r)+')';
+  $('#kNB').textContent=fmt(b.n); $('#kAB').textContent=fmt1(b.area);
+  $('#kNT').textContent=fmt(a.n+b.n);
+  $('#legBuf').textContent='Buffer '+radioTxt(S.r);
+}
+function pintarStats(){
+  const h=`<thead><tr><th>Indicador</th><th class="n">Predio</th><th class="n">Buffer ${radioTxt(S.r)}</th><th class="n">Total</th></tr></thead>`;
+  $('#tblStats').innerHTML=h+'<tbody>'+filasStats().map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1]}</td><td class="n">${r[2]}</td><td class="n">${r[3]}</td></tr>`).join('')+'</tbody>';
+}
+function pintarAnios(){
+  const f=filasAnios();
+  const h=`<thead><tr><th>Año</th><th class="n">Eventos predio</th><th class="n">Área predio (ha)</th><th class="n">Eventos buffer</th><th class="n">Área buffer (ha)</th></tr></thead>`;
+  $('#tblAnios').innerHTML=h+'<tbody>'+(f.length?f.map(r=>`<tr>${r.map((v,k)=>`<td class="${k?'n':''}">${v}</td>`).join('')}</tr>`).join('')
+    :'<tr><td colspan="5" style="text-align:center;color:var(--gris)">Sin eventos con los filtros actuales</td></tr>')+'</tbody>';
+}
+const MAX_FILAS=1000;
+function pintarTabla(){
+  const filas=filasEventos(listaTabla());
+  const h=`<thead><tr><th>#</th><th>Ubicación</th><th>Fecha</th><th>Departamento</th><th>Municipio</th><th class="n">Área (ha)</th>
+    <th class="n">Confianza</th><th class="n">Focos</th><th class="n">Distancia al predio</th><th class="n">Lat</th><th class="n">Lon</th></tr></thead>`;
+  const body=filas.slice(0,MAX_FILAS).map((r,k)=>`<tr data-k="${k}"><td>${k+1}</td>
+    <td><span class="pill ${r.ubic==='Predio'?'p':'b'}">${r.ubic}</span></td><td>${r.fecha}</td><td>${r.dep}</td><td>${r.mun}</td>
+    <td class="n">${fmt1(r.area)}</td><td class="n"><span class="swc" style="background:${COLOR_CONF[D.CONF[r.c.i]]};vertical-align:-1px"></span> ${r.conf}</td>
+    <td class="n">${fmt(r.nf)}</td><td class="n">${distTxt(r.dist)}</td><td class="n">${r.lat.toFixed(5)}</td><td class="n">${r.lon.toFixed(5)}</td></tr>`).join('');
+  $('#tblEv').innerHTML=h+'<tbody>'+(body||'<tr><td colspan="11" style="text-align:center;color:var(--gris)">Sin eventos</td></tr>')+'</tbody>';
+  $('#tblEv').querySelectorAll('tbody tr[data-k]').forEach(tr=>tr.addEventListener('click',()=>{
+    const r=filas[Number(tr.dataset.k)]; mapa.setView([r.lat,r.lon],15);
+    const mk=marcadores.get(r.c.i); if(mk) mk.openTooltip(); }));
+  $('#notaTabla').textContent = filas.length>MAX_FILAS
+    ? `Se muestran ${fmt(MAX_FILAS)} de ${fmt(filas.length)} eventos; el CSV incluye todos.`
+    : `${fmt(filas.length)} evento(s). Clic en una fila para ubicarlo en el mapa.`;
+}
+
+/* ====================== MAPA INTERACTIVO ====================== */
+const mapa=L.map('mapa',{zoomSnap:.25}).fitBounds([[BBOX_COL[1],BBOX_COL[0]],[BBOX_COL[3],BBOX_COL[2]]]);
+const baseGris=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+  {attribution:'Tiles &copy; Esri',maxZoom:16}).addTo(mapa);
+const baseSat=L.layerGroup([
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    {attribution:'Tiles &copy; Esri — Esri, Maxar, Earthstar Geographics',maxZoom:19}),
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19})]);
+const baseOSM=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap',maxZoom:19});
+L.control.layers({'Gris claro (Esri)':baseGris,'Satélite (Esri)':baseSat,'OpenStreetMap':baseOSM},null,{position:'topright'}).addTo(mapa);
+L.control.scale({imperial:false}).addTo(mapa);
+let lyMun=null, lyBuf=null, lyPredio=null, lyPts=null; const marcadores=new Map();
+const radioPt = a => Math.min(14, 4+Math.sqrt(Math.max(a,0))/6);
+
+function pintarMapa(refit){
+  [lyMun,lyBuf,lyPredio,lyPts].forEach(l=>{ if(l) mapa.removeLayer(l); });
+  const mf=S.muni ? gjMun.features.find(f=>Number(f.properties.MpCodigo)===S.muni) : null;
+  lyMun = mf ? L.geoJSON(mf,{interactive:false,style:{color:'#1f3b57',weight:1.5,fill:false,dashArray:'6 4',opacity:.7}}).addTo(mapa) : null;
+  lyBuf = S.bufferGJ ? L.geoJSON(S.bufferGJ,{interactive:false,style:{color:COL_B,weight:2,dashArray:'6 4',fillColor:COL_B,fillOpacity:.12}}).addTo(mapa) : null;
+  lyPredio = L.geoJSON(S.gj,{style:{color:'#16264A',weight:2.5,dashArray:'5 3',fillColor:'#2E5BBF',fillOpacity:.25}})
+    .bindTooltip(`Predio · ${fmt1(S.areaHa)} ha`,{sticky:true}).addTo(mapa);
+  lyPts=L.layerGroup(); marcadores.clear();
+  filasEventos(S.enBuffer.concat(S.enPredio)).forEach(r=>{   // predio al final → queda encima
+    const col=r.ubic==='Predio'?COL_P:COL_B;
+    const mk=L.circleMarker([r.lat,r.lon],{radius:radioPt(r.area),color:'#fff',weight:1.2,fillColor:col,fillOpacity:.9})
+      .bindTooltip(`<b>${r.ubic}</b> · ${r.fecha}<br>Área: ${fmt1(r.area)} ha · Confianza: ${r.conf} · Focos: ${fmt(r.nf)}`+
+        `<br>${r.mun}${r.mun?', ':''}${r.dep}${r.ubic==='Buffer'?'<br>Distancia al predio: '+distTxt(r.dist):''}`+
+        `<br>Lat: ${r.lat.toFixed(5)}, Lon: ${r.lon.toFixed(5)}`);
+    mk.addTo(lyPts); marcadores.set(r.c.i,mk);
+  });
+  lyPts.addTo(mapa);
+  if(refit) ajustarVista();
+}
+function ajustarVista(){ const l=lyBuf||lyPredio; if(l) try{ mapa.fitBounds(l.getBounds(),{padding:[30,30],maxZoom:16}); }catch(e){} }
+
+/* ====================== MAPAS EN CANVAS (localización y PDF) ====================== */
+// Dibuja geometrías lon/lat en un canvas, con escala, norte y leyenda (sin teselas → apto para PDF).
+function dibujarMapa({W,H,bbox,margen=.08,capas=[],puntos=[],leyenda=null,escala=true,norte=true,fondo='#f7f9fb',fs:fsOpt=0}){
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+  const ctx=cv.getContext('2d'); ctx.fillStyle=fondo; ctx.fillRect(0,0,W,H);
+  let [minX,minY,maxX,maxY]=bbox;
+  const dx=(maxX-minX)||.002, dy=(maxY-minY)||.002;
+  minX-=dx*margen; maxX+=dx*margen; minY-=dy*margen; maxY+=dy*margen;
+  const k=Math.cos((minY+maxY)/2*Math.PI/180), asp=W/H;
+  const wD=(maxX-minX)*k, hD=maxY-minY;
+  if(wD/hD<asp){ const add=(hD*asp-wD)/k/2; minX-=add; maxX+=add; } else { const add=(wD/asp-hD)/2; minY-=add; maxY+=add; }
+  const tf=c=>[(c[0]-minX)/(maxX-minX)*W,(maxY-c[1])/(maxY-minY)*H];
+  const anillo=r=>{ r.forEach((c,i)=>{ const p=tf(c); i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]); }); };
+  const trazar=g=>{
+    ctx.beginPath();
+    if(g.type==='Polygon') g.coordinates.forEach(r=>{anillo(r);ctx.closePath();});
+    else if(g.type==='MultiPolygon') g.coordinates.forEach(p=>p.forEach(r=>{anillo(r);ctx.closePath();}));
+    else if(g.type==='LineString') anillo(g.coordinates);
+    else if(g.type==='MultiLineString') g.coordinates.forEach(anillo);
+  };
+  for(const c of capas) for(const g of c.geoms){
+    if(!g) continue; trazar(g);
+    if(c.fill){ ctx.globalAlpha=c.alpha??.3; ctx.fillStyle=c.fill; ctx.fill('evenodd'); ctx.globalAlpha=1; }
+    if(c.stroke){ ctx.strokeStyle=c.stroke; ctx.lineWidth=c.width||1.5; ctx.setLineDash(c.dash||[]); ctx.lineJoin='round'; ctx.stroke(); ctx.setLineDash([]); }
+  }
+  for(const p of puntos){
+    const [x,y]=tf([p.lon,p.lat]);
+    if(p.pin){ // marcador de localización
+      ctx.beginPath(); ctx.arc(x,y,p.r*1.9,0,2*Math.PI); ctx.strokeStyle=p.color; ctx.lineWidth=p.r*.45; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(x,y,p.r,0,2*Math.PI); ctx.fillStyle=p.color; ctx.globalAlpha=p.alpha??.9; ctx.fill(); ctx.globalAlpha=1;
+    ctx.strokeStyle='#fff'; ctx.lineWidth=p.sw||1.5; ctx.stroke();
+  }
+  const fs=fsOpt||Math.max(14,Math.round(W/58));
+  if(leyenda){
+    const h=fs*1.9+leyenda.length*fs*1.55, w=fs*15.5;
+    ctx.globalAlpha=.94; ctx.fillStyle='#fff'; ctx.fillRect(fs,fs,w,h); ctx.globalAlpha=1;
+    ctx.strokeStyle='#9AA3B5'; ctx.lineWidth=1.5; ctx.strokeRect(fs,fs,w,h);
+    ctx.fillStyle='#16264A'; ctx.font=`bold ${fs}px Helvetica`; ctx.fillText('LEYENDA',fs*1.7,fs*2.3);
+    ctx.font=`${fs*.92}px Helvetica`;
+    leyenda.forEach(([lbl,col,tipo],i)=>{
+      const yy=fs*3.1+i*fs*1.55, xx=fs*1.7;
+      if(tipo==='punto'){ ctx.beginPath(); ctx.arc(xx+fs*.6,yy+fs*.45,fs*.45,0,2*Math.PI); ctx.fillStyle=col; ctx.fill(); }
+      else { ctx.globalAlpha=.35; ctx.fillStyle=col; ctx.fillRect(xx,yy,fs*1.3,fs*.9); ctx.globalAlpha=1;
+             ctx.strokeStyle=col; ctx.lineWidth=2; ctx.setLineDash([5,3]); ctx.strokeRect(xx,yy,fs*1.3,fs*.9); ctx.setLineDash([]); }
+      ctx.fillStyle='#16264A'; ctx.fillText(lbl,xx+fs*1.8,yy+fs*.8);
+    });
+  }
+  if(norte){
+    const nx=W-fs*2.4, ny=fs*2.2;
+    ctx.fillStyle='#16264A'; ctx.beginPath(); ctx.moveTo(nx,ny+fs*.4); ctx.lineTo(nx-fs*.7,ny+fs*1.9);
+    ctx.lineTo(nx,ny+fs*1.5); ctx.lineTo(nx+fs*.7,ny+fs*1.9); ctx.closePath(); ctx.fill();
+    ctx.font=`bold ${fs*1.1}px Helvetica`; ctx.textAlign='center'; ctx.fillText('N',nx,ny); ctx.textAlign='left';
+  }
+  if(escala){
+    const mPx=(maxX-minX)*111320*k/W;
+    const cand=[50,100,200,250,500,1000,2000,5000,10000,20000,50000,100000,200000,500000];
+    let e=cand[0]; for(const c of cand) if(c/mPx<=W*.25) e=c;
+    const bar=e/mPx, bx=fs*1.5, by=H-fs*1.6;
+    ctx.fillStyle='rgba(255,255,255,.85)'; ctx.fillRect(bx-fs*.6,by-fs*1.6,bar+fs*3.2,fs*2.6);
+    ctx.fillStyle='#16264A'; ctx.fillRect(bx,by,bar/2,fs*.4);
+    ctx.strokeStyle='#16264A'; ctx.lineWidth=1.5; ctx.strokeRect(bx,by,bar,fs*.4);
+    ctx.font=`${fs*.85}px Helvetica`; ctx.fillText('0',bx-3,by-fs*.35);
+    ctx.fillText(e>=1000?(e/1000)+' km':e+' m',bx+bar-fs*.8,by-fs*.35);
+  }
+  ctx.strokeStyle='#16264A'; ctx.lineWidth=2; ctx.strokeRect(1,1,W-2,H-2);
+  return cv;
+}
+const unirBBox=(a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])];
+const geomsDe=fc=>fc?(fc.features?fc.features.map(f=>f.geometry):[fc.geometry]):[];
+function ptsEventos(escalaR){
+  return filasEventos(S.enBuffer.concat(S.enPredio)).map(r=>({lon:r.lon,lat:r.lat,color:r.ubic==='Predio'?COL_P:COL_B,
+    r:radioPt(r.area)*escalaR,sw:1.2*escalaR}));
+}
+
+function mapaNacional(W=900,H=900){
+  const df=S.depto?gjDep.features.find(f=>Number(f.properties.DeCodigo)===S.depto):null;
+  return dibujarMapa({W,H,bbox:BBOX_COL,margen:.03,escala:true,fs:Math.round(W/30),
+    capas:[{geoms:gjDep.features.filter(f=>Number(f.properties.DeCodigo)!==88).map(f=>f.geometry),fill:'#e9eef3',alpha:1,stroke:'#aab6c2',width:1},
+           {geoms:df?[df.geometry]:[],fill:'#f6c89f',alpha:1,stroke:COL_P,width:2.5}],
+    puntos:[{lon:S.centro[0],lat:S.centro[1],color:COL_P,r:W/75,pin:true,sw:2}]});
+}
+function mapaDepartamental(W=900,H=900){
+  const munis=munsPorDep.get(S.depto)||[];
+  const df=gjDep.features.find(f=>Number(f.properties.DeCodigo)===S.depto);
+  const mf=munis.find(f=>Number(f.properties.MpCodigo)===S.muni);
+  const bb=df?turf.bbox(df):(mf?turf.bbox(mf):S.bbox);
+  return dibujarMapa({W,H,bbox:bb,margen:.05,fs:Math.round(W/30),
+    capas:[{geoms:munis.map(f=>f.geometry),fill:'#ffffff',alpha:1,stroke:'#b8c2cc',width:1},
+           {geoms:mf?[mf.geometry]:[],fill:'#f6c89f',alpha:1,stroke:COL_P,width:2.5},
+           {geoms:df?[df.geometry]:[],stroke:'#1f3b57',width:3}],
+    puntos:[{lon:S.centro[0],lat:S.centro[1],color:COL_P,r:W/80,pin:true,sw:2}]});
+}
+function mapaMunicipal(W=900,H=900){
+  const mf=S.muni?gjMun.features.find(f=>Number(f.properties.MpCodigo)===S.muni):null;
+  const vecinos=(munsPorDep.get(S.depto)||[]).filter(f=>f!==mf);
+  let bb=mf?turf.bbox(mf):S.bbox; if(S.bufferGJ) bb=unirBBox(bb,turf.bbox(S.bufferGJ));
+  return dibujarMapa({W,H,bbox:bb,margen:.06,fs:Math.round(W/30),
+    capas:[{geoms:vecinos.map(f=>f.geometry),fill:'#eef1f4',alpha:1,stroke:'#c3ccd5',width:1},
+           {geoms:mf?[mf.geometry]:[],fill:'#ffffff',alpha:1,stroke:'#1f3b57',width:3},
+           {geoms:geomsDe(S.bufferGJ),fill:COL_B,alpha:.15,stroke:COL_B,width:1.5,dash:[6,4]},
+           {geoms:geomsDe(S.gj),fill:'#2E5BBF',alpha:.4,stroke:'#16264A',width:2}],
+    puntos:[{lon:S.centro[0],lat:S.centro[1],color:'#2E5BBF',r:W/110,pin:true,sw:2}]});
+}
+function mapaPredio(W=1600,H=1000){
+  const mf=S.muni?gjMun.features.find(f=>Number(f.properties.MpCodigo)===S.muni):null;
+  const bb=S.bufferGJ?turf.bbox(S.bufferGJ):S.bbox;
+  return dibujarMapa({W,H,bbox:bb,margen:.12,
+    capas:[{geoms:mf?[mf.geometry]:[],stroke:'#1f3b57',width:2,dash:[10,6]},
+           {geoms:geomsDe(S.bufferGJ),fill:COL_B,alpha:.13,stroke:COL_B,width:2.5,dash:[12,7]},
+           {geoms:geomsDe(S.gj),fill:'#2E5BBF',alpha:.28,stroke:'#16264A',width:4,dash:[12,7]}],
+    puntos:ptsEventos(2.2),
+    leyenda:[['Predio consultado','#2E5BBF','area'],['Buffer '+radioTxt(S.r),COL_B,'area'],
+             ['Límite municipal','#1f3b57','area'],['Evento en el predio',COL_P,'punto'],['Evento en el buffer',COL_B,'punto']]});
+}
+function pintarLocalizadores(){
+  const dep=S.depto?nomDep.get(S.depto):'—', mun=S.muni?nomMun.get(S.muni):'—';
+  $('#locNac').src=mapaNacional().toDataURL('image/png');       $('#capNac').textContent=dep;
+  $('#locDep').src=S.depto?mapaDepartamental().toDataURL('image/png'):''; $('#capDep').textContent=`${mun} en ${dep}`;
+  $('#locMun').src=mapaMunicipal().toDataURL('image/png');      $('#capMun').textContent=`predio y buffer en ${mun}`;
+}
+
+/* ====================== REPORTE PDF ====================== */
+const limpiar=s=>String(s).replace(/≥/g,'>=').replace(/≤/g,'<=').replace(/∝/g,'prop. a');
+// Logo reducido (el original es de 2361 px) para no inflar el PDF
+async function logoData(){
+  try{ const img=new Image(); img.src='logo/ungrd-horizontal.png'; await img.decode();
+    const cv=document.createElement('canvas'); cv.width=520; cv.height=Math.round(520*img.naturalHeight/img.naturalWidth);
+    const ctx=cv.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height);
+    ctx.drawImage(img,0,0,cv.width,cv.height); return cv.toDataURL('image/jpeg',0.92);
+  }catch(e){ return null; }
+}
+async function generarPDF(){
+  if(!S.gj) return;
+  const btn=$('#btnPDF'); btn.disabled=true; btn.textContent='Generando…';
+  try{
+    const {jsPDF}=window.jspdf; const doc=new jsPDF({unit:'mm',format:'a4',compress:true});
+    const M=15, PW=210-2*M, AZ=[31,59,87];
+    const d=new Date(), id='INC-'+d.toISOString().slice(0,10).replace(/-/g,'')+'-'+d.toTimeString().slice(0,8).replace(/:/g,'');
+    const logo=await logoData();
+    if(logo) doc.addImage(logo,'JPEG',M,10,32,32/2.48);
+    doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(...AZ);
+    doc.text('REPORTE DE INCENDIOS EN PREDIO',210-M,15,{align:'right'});
+    doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(90,100,120);
+    doc.text('Incendios Forestales · Colombia — Módulo Administrador',210-M,20,{align:'right'});
+    doc.text(`${id} · ${d.toLocaleDateString('es-CO',{day:'2-digit',month:'long',year:'numeric'})} ${d.toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'})}`,210-M,24.5,{align:'right'});
+    doc.setDrawColor(...AZ); doc.setLineWidth(.6); doc.line(M,29,210-M,29);
+
+    const tabla=(opts)=>{ const cs=opts.columnStyles||{};
+      doc.autoTable({margin:{left:M,right:M},styles:{fontSize:8,cellPadding:1.6,textColor:[44,62,80]},
+        alternateRowStyles:{fillColor:[246,248,250]},...opts,
+        headStyles:{fillColor:AZ,textColor:255,fontStyle:'bold',...(opts.headStyles||{})},
+        didParseCell:c=>{ if(c.section==='head' && cs[c.column.index] && cs[c.column.index].halign) c.cell.styles.halign=cs[c.column.index].halign; }});
+      return doc.lastAutoTable.finalY; };
+    const jpg=cv=>cv.toDataURL('image/jpeg',0.9);
+    const titulo=(t,y)=>{ doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...AZ); doc.text(t,M,y); return y+3; };
+    const sitio=(y,h)=>{ if(y+h>282){ doc.addPage(); return 18; } return y; };
+
+    let y=titulo('1. Datos del predio y parámetros',36);
+    const confs=[...S.confs].sort((a,b)=>a-b).map(confTxt).concat(S.insuf?['0.0']:[]).join(', ');
+    y=tabla({startY:y,theme:'grid',columnStyles:{0:{fontStyle:'bold',cellWidth:52,fillColor:[246,248,250]}},
+      body:[['Archivo',S.nombre],['Polígonos',String(S.gj.features.length)],['Área del predio',fmt2(S.areaHa)+' ha'],
+        ['Departamento',S.depto?nomDep.get(S.depto):'—'],['Municipio',S.muni?nomMun.get(S.muni):'—'],
+        ['Punto de referencia (lat, lon)',`${S.centro[1].toFixed(5)}, ${S.centro[0].toFixed(5)}`],
+        ['Sistema de coordenadas',limpiar(S.nota)],['Buffer (área de influencia)',radioTxt(S.r)+' alrededor del predio'],
+        ['Periodo analizado',`${fechaISO(S.fIni)} a ${fechaISO(S.fFin)}`],['Niveles de confianza',confs],
+        ['Fuente','OroraTech WildFire Solution (WFS) · Límites DIVIPOLA - DANE']]});
+
+    y=titulo('2. Resumen',y+8);
+    y=tabla({startY:y,head:[['Indicador','Predio','Buffer '+radioTxt(S.r),'Total']],body:filasStats().map(r=>r.map(limpiar)),
+      columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'}}});
+
+    // Mapa principal
+    const hMap=PW*1000/1600;
+    y=sitio(y+8,hMap+8); y=titulo('3. Mapa del predio y área de influencia',y);
+    doc.addImage(jpg(mapaPredio()),'JPEG',M,y+1,PW,hMap);
+    y+=hMap+4;
+    doc.setFont('helvetica','italic'); doc.setFontSize(7.5); doc.setTextColor(90,100,120);
+    doc.text('Tamaño del punto proporcional al área quemada del evento. Proyección: WGS84 (EPSG:4326).',M,y+2); y+=4;
+
+    // Localización
+    const wL=(PW-8)/3;
+    y=sitio(y+6,wL+14); y=titulo('4. Localización',y);
+    [[mapaNacional(),'Nacional: '+(S.depto?nomDep.get(S.depto):'—')],
+     [S.depto?mapaDepartamental():null,'Departamental: '+(S.muni?nomMun.get(S.muni):'—')],
+     [mapaMunicipal(),'Municipal: predio y buffer']].forEach(([cv,cap],k)=>{
+      const x=M+k*(wL+4);
+      if(cv) doc.addImage(jpg(cv),'JPEG',x,y+1,wL,wL);
+      doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(60,70,90); doc.text(cap,x,y+wL+5);
+    });
+    y+=wL+8;
+
+    // Por año
+    const fa=filasAnios();
+    y=sitio(y+6,30); y=titulo('5. Eventos por año',y);
+    y=tabla({startY:y,head:[['Año','Eventos predio','Área predio (ha)','Eventos buffer','Área buffer (ha)']],
+      body:fa.length?fa:[['—','0','0','0','0']],columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'},4:{halign:'right'}}});
+
+    // Tablas de eventos
+    const head=[['#','Fecha','Municipio','Área (ha)','Conf.','Focos','Dist.','Lat','Lon']];
+    const cuerpo=(lista,max)=>filasEventos(lista).slice(0,max).map((r,k)=>[k+1,r.fecha,`${r.mun}${r.mun?', ':''}${r.dep}`,
+      fmt1(r.area),r.conf,fmt(r.nf),distTxt(r.dist),r.lat.toFixed(5),r.lon.toFixed(5)]);
+    const colEv={0:{cellWidth:8},3:{halign:'right'},4:{halign:'right'},5:{halign:'right'},6:{halign:'right'},7:{halign:'right'},8:{halign:'right'}};
+    const MAXP=500;
+    y=sitio(y+8,30); y=titulo(`6. Eventos dentro del predio (${fmt(S.enPredio.length)})`,y);
+    y=tabla({startY:y,head,body:S.enPredio.length?cuerpo(S.enPredio,MAXP):[['','Sin eventos dentro del predio','','','','','','','']],
+      columnStyles:colEv,headStyles:{fillColor:[192,57,43]}});
+    if(S.enPredio.length>MAXP){ doc.setFontSize(7.5); doc.text(`Se listan ${MAXP} de ${fmt(S.enPredio.length)} eventos (ver CSV).`,M,y+4); y+=4; }
+    const bufOrd=S.enBuffer.slice().sort((a,b)=>a.dist-b.dist);
+    y=sitio(y+8,30); y=titulo(`7. Eventos en el buffer de ${radioTxt(S.r)} (${fmt(S.enBuffer.length)}) — ordenados por distancia`,y);
+    y=tabla({startY:y,head,body:bufOrd.length?cuerpo(bufOrd,MAXP):[['','Sin eventos en el buffer','','','','','','','']],
+      columnStyles:colEv,headStyles:{fillColor:[230,126,34]}});
+    if(S.enBuffer.length>MAXP){ doc.setFontSize(7.5); doc.text(`Se listan los ${MAXP} más cercanos de ${fmt(S.enBuffer.length)} (ver CSV).`,M,y+4); y+=4; }
+
+    // Notas
+    y=sitio(y+8,40); y=titulo('8. Notas metodológicas',y);
+    doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(60,70,90);
+    const notas=['Cada evento es un incendio detectado por OroraTech WildFire Solution (WFS), representado por su centroide.',
+      'Dentro del predio: el centroide del evento cae dentro de alguno de los polígonos cargados.',
+      `Buffer: el centroide queda fuera del predio a una distancia geodésica <= ${radioTxt(S.r)} del borde del predio.`,
+      'Área quemada: área total del evento reportada por WFS (no se recorta al predio ni al buffer).',
+      'Fecha: primera detección satelital (oldest_acquisition) en hora local de Colombia (UTC-5).',
+      'Localización: municipio que contiene el punto de referencia del predio (DIVIPOLA - DANE).',
+      'La información tiene carácter informativo y de apoyo a la toma de decisiones; su uso es responsabilidad del usuario.'];
+    notas.forEach(t=>{ const ls=doc.splitTextToSize('• '+t,PW); y=sitio(y,ls.length*3.6); doc.text(ls,M,y+3); y+=ls.length*3.6+.6; });
+
+    const n=doc.getNumberOfPages();
+    for(let p=1;p<=n;p++){ doc.setPage(p); doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(120,128,140);
+      doc.text('UNGRD - Subdirección para el Conocimiento del Riesgo · Fuente: OroraTech WFS · Límites: DIVIPOLA-DANE',M,290);
+      doc.text(`Página ${p} de ${n}`,210-M,290,{align:'right'}); }
+    const base=S.nombre.replace(/\.[^.]+$/,'').replace(/[^\w-]+/g,'_').slice(0,40);
+    if(new URLSearchParams(location.search).get('pdfhook')==='1') window.__lastPDF=doc.output('datauristring');
+    else doc.save(`Reporte_predio_${base}_${d.toISOString().slice(0,10)}.pdf`);
+  }catch(e){ console.error(e); setStatus('Error al generar el PDF: '+e.message,'err'); }
+  finally{ btn.disabled=false; btn.textContent='🖨️ Generar reporte PDF'; }
+}
+
+function descargarCSV(){
+  let csv='ubicacion,fecha,departamento,municipio,lat,lon,area_ha,confidence,num_fires,distancia_m\n';
+  filasEventos(S.enPredio.concat(S.enBuffer)).forEach(r=>{
+    csv+=`${r.ubic},${r.fecha},"${r.dep}","${r.mun}",${r.lat.toFixed(5)},${r.lon.toFixed(5)},${r.area.toFixed(2)},${r.conf},${r.nf},${r.dist.toFixed(0)}\n`; });
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8'}));
+  a.download=`eventos_predio_buffer_${S.r}m.csv`; a.click(); URL.revokeObjectURL(a.href);
+}
+
+/* ====================== CONTROLES ====================== */
+const drop=$('#drop'), inp=$('#file');
+drop.onclick=()=>inp.click();
+inp.onchange=e=>{ if(e.target.files.length) cargarPredio(e.target.files); e.target.value=''; };
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',e=>{ if(e.dataTransfer.files.length) cargarPredio(e.dataTransfer.files); });
+$('#crs').onchange=()=>{ if(S.raw) procesar().catch(err=>setStatus('Error: '+err.message,'err')); };
+
+let tR=null;
+$('#rngR').addEventListener('input',e=>{
+  S.r=Number(e.target.value); $('#lblR').textContent=radioTxt(S.r);
+  clearTimeout(tR); tR=setTimeout(()=>{ if(S.gj) aplicarBuffer(false); },120);
+});
+const refiltrar=()=>{ if(S.gj){ calcularCandidatos(); aplicarBuffer(false); } };
+$('#fIni').onchange=e=>{ S.fIni=isoAInt(e.target.value)||F_MIN; refiltrar(); };
+$('#fFin').onchange=e=>{ S.fFin=isoAInt(e.target.value)||F_MAX; refiltrar(); };
+$('#chkInsuf').onchange=e=>{ S.insuf=e.target.checked; refiltrar(); };
+$('#chipsConf').innerHTML=ORDEN_CONF.map(c=>`<span class="chip on" data-c="${c}"><span class="dot" style="background:${COLOR_CONF[c]}"></span>${confTxt(c)}</span>`).join('');
+$('#chipsConf').querySelectorAll('.chip').forEach(ch=>ch.onclick=()=>{
+  const c=Number(ch.dataset.c);
+  if(S.confs.has(c)){ if(S.confs.size===1) return; S.confs.delete(c); ch.classList.remove('on'); }
+  else { S.confs.add(c); ch.classList.add('on'); }
+  refiltrar();
+});
+$('#selTabla').onchange=e=>{ S.tabla=e.target.value; pintarTabla(); };
+$('#btnAjustar').onclick=ajustarVista;
+$('#btnPDF').onclick=generarPDF;
+$('#btnCSV').onclick=descargarCSV;
+
+cargarDatos().catch(e=>{ console.error(e); $('#cargaMsg').textContent='Error al cargar los datos: '+e.message; });
+</script>
+</body>
+</html>
