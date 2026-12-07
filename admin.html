@@ -201,8 +201,8 @@ body.bloqueado{overflow:hidden}
     <div class="ctl">
       <label for="rngR">Distancia alrededor del predio</label>
       <div class="rval" id="lblR">300 m</div>
-      <input type="range" id="rngR" min="100" max="3000" step="50" value="300">
-      <div class="mini rango"><span>100 m</span><span>3 km</span></div>
+      <input type="range" id="rngR" min="0" max="10000" step="50" value="300">
+      <div class="mini rango"><span>0 m</span><span>10 km</span></div>
     </div>
 
     <h3>3. Filtros de eventos</h3>
@@ -230,7 +230,7 @@ body.bloqueado{overflow:hidden}
         <ol>
           <li>Carga el archivo del predio en el panel izquierdo (shapefile, GeoJSON, KML o KMZ).</li>
           <li>Si las coordenadas son métricas, verifica el sistema de coordenadas (por defecto se asume MAGNA-SIRGAS Origen Nacional).</li>
-          <li>Ajusta la distancia del buffer (100 m a 3 km; por defecto 300 m) y los filtros de fecha y confianza.</li>
+          <li>Ajusta la distancia del buffer (0 m a 10 km; por defecto 300 m; 0 m = solo el predio) y los filtros de fecha y confianza.</li>
           <li>Revisa el mapa, la localización, las estadísticas y la tabla de eventos; genera el reporte PDF.</li>
         </ol>
       </div>
@@ -349,7 +349,7 @@ const RUTA = {
   deptos:  'data/wfs/departamentos_simplificado.geojson',
   munis:   'data/wfs/municipios_simplificado.geojson',
 };
-const RMAX = 3000;                                   // tope del buffer (m)
+const RMAX = 10000;                                  // tope del buffer (m)
 const COLOR_CONF = {0:'#95a5a6',2:'#2ecc71',4:'#f1c40f',6:'#e67e22',8:'#e74c3c',10:'#c0392b'};
 const ORDEN_CONF = [2,4,6,8,10];
 const COL_P = '#c0392b', COL_B = '#e67e22';
@@ -372,7 +372,7 @@ proj4.defs('EPSG:32619','+proj=utm +zone=19 +datum=WGS84 +units=m +no_defs');
 let D=null, F_MIN=0, F_MAX=0, gjDep=null, gjMun=null, munBBox=null;
 const nomDep=new Map(), nomMun=new Map(), munsPorDep=new Map();
 const S = {
-  raw:null, nombre:'', nota:'', gj:null, polys:[], lineas:[], areaHa:0, bbox:null, centro:null,
+  raw:null, nombre:'', nota:'', gj:null, polys:[], segs:[], areaHa:0, bbox:null, centro:null,
   depto:null, muni:null, cand:[], enPredio:[], enBuffer:[], r:300, bufferGJ:null,
   confs:new Set(ORDEN_CONF), insuf:false, fIni:0, fFin:0, tabla:'todos',
 };
@@ -534,10 +534,16 @@ function prepararPredio(gj, nota){
   S.gj=gj; S.nota=nota; S.polys=gj.features;
   S.areaHa=turf.area(gj)/1e4;
   S.bbox=turf.bbox(gj);
-  S.lineas=[];
+  // Bordes del predio en metros locales: x = Δlon·N·cosφ, y = Δlat·M (radios de curvatura del
+  // elipsoide WGS84 en la latitud del predio). Error < 1 m a 10 km, más exacto que la esfera de turf.
+  const lat0=(S.bbox[1]+S.bbox[3])/2, lon0=(S.bbox[0]+S.bbox[2])/2, f0=lat0*Math.PI/180;
+  const a=6378137, e2=0.00669437999014, w=1-e2*Math.sin(f0)**2;
+  S.kx=a/Math.sqrt(w)*Math.cos(f0)*Math.PI/180; S.ky=a*(1-e2)/w**1.5*Math.PI/180; S.lon0=lon0; S.lat0=lat0;
+  S.segs=[];
   for(const f of gj.features){
     const polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
-    for(const p of polys) for(const ring of p) if(ring.length>=2) S.lineas.push(turf.lineString(ring));
+    for(const p of polys) for(const ring of p) for(let k=1;k<ring.length;k++)
+      S.segs.push([(ring[k-1][0]-lon0)*S.kx,(ring[k-1][1]-lat0)*S.ky,(ring[k][0]-lon0)*S.kx,(ring[k][1]-lat0)*S.ky]);
   }
   try{ S.centro=turf.pointOnFeature(gj).geometry.coordinates; }
   catch(e){ S.centro=[(S.bbox[0]+S.bbox[2])/2,(S.bbox[1]+S.bbox[3])/2]; }
@@ -572,8 +578,7 @@ function calcularCandidatos(){
     const dentro=S.polys.some(f=>turf.booleanPointInPolygon(p,f));
     let dist=0;
     if(!dentro){
-      dist=Infinity; const pt=turf.point(p);
-      for(const ln of S.lineas){ const d=turf.pointToLineDistance(pt,ln,{units:'meters'}); if(d<dist) dist=d; }
+      dist=distBorde(x,y);
       if(dist>RMAX) continue;
     }
     out.push({i,dentro,dist});
@@ -581,11 +586,22 @@ function calcularCandidatos(){
   S.cand=out;
 }
 
+// Distancia (m) de un punto lon/lat al borde más cercano del predio (punto–segmento en metros locales)
+function distBorde(lon,lat){
+  const px=(lon-S.lon0)*S.kx, py=(lat-S.lat0)*S.ky; let m=Infinity;
+  for(const [x1,y1,x2,y2] of S.segs){
+    const dx=x2-x1, dy=y2-y1, L=dx*dx+dy*dy;
+    let t=L?((px-x1)*dx+(py-y1)*dy)/L:0; t=t<0?0:t>1?1:t;
+    const ex=x1+t*dx-px, ey=y1+t*dy-py, d=ex*ex+ey*ey; if(d<m) m=d;
+  }
+  return Math.sqrt(m);
+}
+
 function aplicarBuffer(refit){
   const porFecha=(a,b)=>D.F[b.i]-D.F[a.i];
   S.enPredio=S.cand.filter(c=>c.dentro).sort(porFecha);
-  S.enBuffer=S.cand.filter(c=>!c.dentro && c.dist<=S.r).sort(porFecha);
-  try{ S.bufferGJ=turf.buffer(S.gj,S.r,{units:'meters',steps:24}); }catch(e){ S.bufferGJ=null; }
+  S.enBuffer=S.r>0 ? S.cand.filter(c=>!c.dentro && c.dist<=S.r).sort(porFecha) : [];
+  try{ S.bufferGJ = S.r>0 ? turf.buffer(S.gj,S.r,{units:'meters',steps:24}) : null; }catch(e){ S.bufferGJ=null; }
   pintarEncabezado(); pintarKPIs(); pintarStats(); pintarAnios(); pintarTabla();
   pintarMapa(refit); pintarLocalizadores();
 }
@@ -684,7 +700,8 @@ function pintarTabla(){
 }
 
 /* ====================== MAPA INTERACTIVO ====================== */
-const mapa=L.map('mapa',{zoomSnap:.25}).fitBounds([[BBOX_COL[1],BBOX_COL[0]],[BBOX_COL[3],BBOX_COL[2]]]);
+const mapa=L.map('mapa',{zoomSnap:.25,preferCanvas:true})   // canvas: fluido con miles de puntos (buffer de 10 km)
+.fitBounds([[BBOX_COL[1],BBOX_COL[0]],[BBOX_COL[3],BBOX_COL[2]]]);
 const baseGris=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
   {attribution:'Tiles &copy; Esri',maxZoom:16}).addTo(mapa);
 const baseSat=L.layerGroup([

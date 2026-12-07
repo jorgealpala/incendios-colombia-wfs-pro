@@ -472,26 +472,42 @@ Se descarta la coordenada Z.
 
 ### 15.4 Eventos dentro del predio y en el buffer
 Se aplican los filtros del módulo (rango de fechas y niveles de confianza; el 0.0 solo si se marca).
-Para cada evento cuyo centroide está a ≤ 3 km del *bbox* del predio:
+Para cada evento cuyo centroide está a ≤ 10 km del *bbox* del predio:
 
 ```
 dentro    = el centroide cae en algún polígono del predio        (turf.booleanPointInPolygon)
-distancia = mín. distancia geodésica del centroide a los bordes   (turf.pointToLineDistance, m)
-            del predio (0 si está dentro)
+distancia = mín. distancia del centroide a los bordes del predio, en metros (0 si está dentro)
 ```
 
 - **En el predio**: `dentro = verdadero`.
 - **En el buffer de radio r**: `dentro = falso` y `distancia ≤ r`. Es la **corona** alrededor del
   predio (no incluye los eventos del predio).
-- La distancia de cada evento se calcula **una sola vez** (hasta 3 km); mover el deslizador solo
+- La distancia de cada evento se calcula **una sola vez** (hasta 10 km); mover el deslizador solo
   filtra por `distancia ≤ r`, por eso la respuesta es inmediata.
 - El polígono del buffer que se dibuja es `turf.buffer(predio, r, metros)`; el conteo usa la
   distancia exacta al borde (equivalente geométrico del buffer).
 
-Radio `r`: de **100 m a 3 km**, en pasos de 50 m; por defecto **300 m**.
+Radio `r`: de **0 m a 10 km**, en pasos de 50 m; por defecto **300 m**. Con `r = 0` no hay buffer:
+solo se analizan los eventos dentro del predio. El mapa interactivo usa *canvas* (`preferCanvas`)
+para dibujar con fluidez los miles de eventos que puede abarcar un buffer de 10 km.
 
-Validado contra un cálculo independiente (shapely en EPSG:9377) con un predio de prueba de 203,8 ha:
-mismos conteos dentro del predio (110) y en el buffer para 100 m, 300 m, 1 km, 2 km y 3 km.
+**Cálculo de la distancia.** Se pasa el predio y cada evento a metros locales con los radios de
+curvatura del elipsoide WGS84 en la latitud media del predio (φ):
+
+```
+M = a(1−e²) / (1 − e² sen²φ)^1.5          (radio meridiano)
+N = a / √(1 − e² sen²φ)                    (radio del primer vertical)
+x = (lon − lon₀) · N cosφ · π/180          y = (lat − lat₀) · M · π/180
+distancia = mín. distancia punto–segmento a los bordes del predio (en x, y)
+```
+
+Con a = 6 378 137 m y e² = 0,00669438. El error es inferior a 1 m a 10 km. (No se usa la distancia
+esférica de turf: a la latitud de Colombia sobreestima las distancias norte-sur hasta ~0,5 %, unos
+50 m a 10 km.)
+
+**Validación.** Contra una referencia geodésica exacta en Python (`pyproj.Geod`, elipsoide WGS84),
+con un predio de prueba de 203,8 ha: mismos conteos dentro del predio (110) y en el buffer para
+0 m (0), 300 m (0), 1 km (16), 3 km (205), 5 km (236) y 10 km (474).
 
 ### 15.5 Estadísticas
 Para el predio, el buffer y el total (predio + buffer):

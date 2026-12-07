@@ -48,7 +48,7 @@ Vistas adicionales para el monitoreo y la priorización, no presentes en el dash
 - **Contador de visitas** (total) en el pie, con **Firebase Firestore** (ver abajo).
 - **Módulo Administrador** (`admin.html`, enlace en el panel izquierdo): sube el polígono de un
   predio (shapefile, GeoJSON/JSON, KML, KMZ; reproyecta MAGNA-SIRGAS/UTM) y obtiene los incendios
-  **dentro del predio** y en un **buffer** ajustable de 100 m a 3 km (300 m por defecto), con mapa,
+  **dentro del predio** y en un **buffer** ajustable de 0 m a 10 km (300 m por defecto), con mapa,
   localización nacional/departamental/municipal, estadísticas, tabla de eventos, **reporte PDF** y CSV.
   Acceso con **usuario y contraseña** (ver `METODOLOGIA.md` §15.8).
 
